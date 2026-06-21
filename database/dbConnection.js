@@ -1,13 +1,20 @@
 const { Pool } = require("pg");
 
+const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl,
+  ssl: databaseUrl
+    ? { rejectUnauthorized: false }
+    : undefined,
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT || 5432),
   database: process.env.DB_NAME || "car_hub",
   user: process.env.DB_USER || "postgres",
   password: process.env.DB_PASSWORD || "postgres",
 });
+
+let connectionPromise;
 
 const createTables = async () => {
   await pool.query(`
@@ -64,14 +71,25 @@ const createTables = async () => {
 };
 
 const dbConnection = async () => {
-  try {
-    await pool.query("SELECT NOW()");
-    await createTables();
-    console.log("PostgreSQL connected");
-  } catch (err) {
-    console.error("PostgreSQL connection error:", err.message);
-    process.exit(1);
+  if (!connectionPromise) {
+    connectionPromise = (async () => {
+      if (process.env.VERCEL && !databaseUrl) {
+        throw new Error(
+          "DATABASE_URL or POSTGRES_URL is required in the Vercel environment"
+        );
+      }
+
+      await pool.query("SELECT NOW()");
+      await createTables();
+      console.log("PostgreSQL connected");
+    })().catch((err) => {
+      connectionPromise = undefined;
+      console.error("PostgreSQL connection error:", err.message);
+      throw err;
+    });
   }
+
+  return connectionPromise;
 };
 
 module.exports = dbConnection;

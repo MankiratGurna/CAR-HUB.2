@@ -22,6 +22,18 @@ app.use(session({
     }
 }));
 
+// Vercel imports this file instead of running it directly, so initialize the
+// database from middleware. dbConnection() caches its promise after the first
+// successful connection in each warm serverless instance.
+app.use(async (req, res, next) => {
+    try {
+        await dbConnection();
+        next();
+    } catch (err) {
+        console.error('Unable to initialize database:', err.message);
+        res.status(503).send('Database connection unavailable');
+    }
+});
 
 // serve css and other static files
 app.use(express.static(path.join(__dirname, 'public')));
@@ -33,13 +45,17 @@ const startServer = async () => {
     await dbConnection();
     await emailService.verifyEmailConnection();
 
-    app.listen(3000, () => {
-        console.log("Server running at http://localhost:3000");
+    const port = process.env.PORT || 3000;
+    app.listen(port, () => {
+        console.log(`Server running at http://localhost:${port}`);
     });
 };
 
 if (require.main === module) {
-    startServer();
+    startServer().catch((err) => {
+        console.error('Unable to start server:', err.message);
+        process.exitCode = 1;
+    });
 }
 
 module.exports = app;
